@@ -164,12 +164,13 @@ ol{padding-left:20px;margin:8px 0}
     <div id="out">
       <video id="res" controls playsinline></video>
       <p class="small" id="size"></p>
-      <button class="big alt" id="dl">Baixar vídeo da figurinha</button>
+      <button class="big alt" id="share">📲 Mandar pro WhatsApp</button>
+      <button class="chip" id="dl" style="margin-top:8px">Baixar vídeo da figurinha</button>
       <button class="chip" id="dlImg" style="margin-top:8px">Baixar só a imagem (.webp)</button>
       <h3>Como virar figurinha com som no WhatsApp</h3>
       <ol>
-        <li>Mande esse vídeo pro seu celular (ou baixe direto nele).</li>
-        <li>No WhatsApp, abra uma conversa → ícone de figurinhas → <b>Criar</b> → escolha o vídeo.</li>
+        <li>Toque em <b>Mandar pro WhatsApp</b> e escolha a sua própria conversa (ou "Você").</li>
+        <li>No WhatsApp, abra uma conversa → ícone de figurinhas → <b>Criar</b> → escolha esse vídeo.</li>
         <li>O WhatsApp aproveita até ~5 s do som do vídeo. Envie e pronto.</li>
       </ol>
       <p class="small">Se a opção de som não aparecer, atualize o WhatsApp — o recurso está sendo liberado aos poucos.</p>
@@ -382,6 +383,17 @@ $('go').onclick=async()=>{
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 $('dl').onclick=()=>outBlob&&save(outBlob,`figurinha-com-som.${outExt}`);
+$('share').onclick=async()=>{
+  if(!outBlob) return;
+  const file=new File([outBlob],`so-as-quentes.${outExt}`,{type:outBlob.type.split(';')[0]});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file],title:'Só as Quentes 🔥'}); $('status').textContent='Escolha o WhatsApp e a conversa pra enviar.'; }
+    catch(e){ if(e.name!=='AbortError') $('status').textContent='Não deu pra compartilhar. Use o botão Baixar.'; }
+  } else {
+    save(outBlob,`so-as-quentes.${outExt}`);
+    $('status').textContent='Esse navegador não compartilha arquivos, então baixei o vídeo. No celular o botão abre o WhatsApp direto.';
+  }
+};
 $('dlImg').onclick=()=>cv.toBlob(b=>b&&save(b,'figurinha.webp'),'image/webp',.9);
 
 updDur();
