@@ -27,7 +27,7 @@ import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, downloadMediaMessage, Browsers,
-  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser, jidDecode, normalizeMessageContent
+  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser, jidDecode, normalizeMessageContent, getMediaKeys
 } from 'baileys'
 import { instalarFormatoFigurinhaComSom } from './formato.mjs'
 
@@ -318,11 +318,30 @@ async function enviarFigurinha (sock, jid, { bufFig, bufSom, segundos }, modo = 
   const { stickerMessage } = await generateWAMessageContent({ sticker: bufFig }, { upload })
   const { audioMessage } = await generateWAMessageContent(
     { audio: bufSom, mimetype: 'audio/ogg; codecs=opus', seconds: segundos, ptt: false }, { upload })
+  // sem o streamingSidecar o WhatsApp mostra o ícone de som mas não toca o áudio
+  audioMessage.streamingSidecar = await calcularSidecar(bufSom, audioMessage)
   Object.assign(stickerMessage, { isAnimated: true, width: 512, height: 512 })
   if (modo !== 'mudo') stickerMessage.__som = audioMessage // vira o campo 26 da figurinha (ver formato.mjs)
   const mensagem = { stickerMessage }
   if (modo === '134') mensagem.__embrulhar134 = true // formato novo do app oficial
   await sock.relayMessage(jid, mensagem, { messageId: generateMessageIDV2(sock.user.id) })
+}
+
+// streamingSidecar: pra cada pedaço de 64 KiB do áudio criptografado, HMAC-SHA256 (cortado em 10 bytes)
+// dos 16 bytes anteriores (o IV no primeiro pedaço) + o pedaço. O WhatsApp usa isso pra tocar o áudio.
+async function calcularSidecar (somPuro, audioMessage) {
+  const { iv, cipherKey, macKey } = await getMediaKeys(Buffer.from(audioMessage.mediaKey), 'audio')
+  const cifra = crypto.createCipheriv('aes-256-cbc', cipherKey, iv)
+  const ct = Buffer.concat([cifra.update(somPuro), cifra.final()])
+  const mac = crypto.createHmac('sha256', macKey).update(iv).update(ct).digest().subarray(0, 10)
+  const encSha = crypto.createHash('sha256').update(ct).update(mac).digest()
+  if (!encSha.equals(Buffer.from(audioMessage.fileEncSha256))) throw new Error('Falha ao conferir o áudio criptografado (sidecar).')
+  const ivct = Buffer.concat([iv, ct])
+  const partes = []
+  for (let i = 0; i < ct.length; i += 65536) {
+    partes.push(crypto.createHmac('sha256', macKey).update(ivct.subarray(i, Math.min(i + 65536 + 16, ivct.length))).digest().subarray(0, 10))
+  }
+  return Buffer.concat(partes)
 }
 
 // ---------------- conversão (ffmpeg) ----------------
