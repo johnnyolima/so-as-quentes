@@ -8,6 +8,7 @@
 //   node enviar.mjs --escutar            fica ligado: mande um vídeo pra "Mensagem pra mim" com a legenda !som
 //                                        e ele responde com a figurinha com som (use o ESCUTAR.bat)
 //   node enviar.mjs --sair               desconecta este PC do seu WhatsApp
+//   --qr                                  conecta por QR code em vez de código (se o código não funcionar)
 //
 // A figurinha com som são dois arquivos (figurinha .webp animada + áudio .ogg/opus) ligados dentro
 // da mensagem. O WhatsApp não publicou esse formato; ele foi descoberto pela comunidade (nov/2026).
@@ -24,7 +25,7 @@ import webpmux from 'node-webpmux'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, {
-  useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage,
+  useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, downloadMediaMessage, Browsers,
   generateWAMessageContent, generateMessageIDV2, jidNormalizedUser
 } from 'baileys'
 import { instalarFormatoFigurinhaComSom } from './formato.mjs'
@@ -66,8 +67,27 @@ if (!escutar) {
 
 // ---------------- conecta ----------------
 if (!instalarFormatoFigurinhaComSom()) sair('Versão do Baileys incompatível. Rode o INSTALAR.bat de novo.')
+// login pela metade (pareamento que falhou) atrapalha a próxima tentativa: começa do zero
+try {
+  const creds = JSON.parse(fs.readFileSync(path.join(PASTA_LOGIN, 'creds.json'), 'utf8'))
+  if (!creds.account) fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
+} catch {}
 const { state, saveCreds } = await useMultiFileAuthState(PASTA_LOGIN)
-const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+const usarQR = flag('--qr')
+let numero = ''
+if (!state.creds.account && !usarQR) {
+  console.log('\n📱 Primeira vez: vamos conectar este PC ao seu WhatsApp com um código.')
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  numero = (await rl.question('   Digite seu número com DDD (ex.: 21998887777): ')).replace(/\D/g, '')
+  rl.close()
+  if (numero.length <= 11) numero = '55' + numero
+  if (numero.length < 12) sair('Número inválido. Use DDD + número, ex.: 21998887777')
+}
+// a "versão mais recente" do Baileys rc14 vem desatualizada e o WhatsApp recusa parear; pega a do WhatsApp Web
+let version
+try { const r = await fetchLatestWaWebVersion(); if (r?.version) version = r.version } catch {}
+if (!version) { try { version = (await fetchLatestBaileysVersion()).version } catch {} }
+let pediuCodigo = false
 let jaEnviou = false
 let avisouPronto = false
 const vistos = new Set()
@@ -77,14 +97,27 @@ conectar()
 function conectar () {
   const sock = makeWASocket({
     auth: state, version, logger: pino({ level: 'silent' }),
-    browser: ['Só as Quentes', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false
+    browser: Browsers.macOS('Chrome'), markOnlineOnConnect: false, syncFullHistory: false
   })
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr) {
+    if (qr && usarQR) {
       console.log('\n📱 No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho, e escaneie:\n')
       qrcode.generate(qr, { small: true })
+    } else if (qr && numero && !pediuCodigo) {
+      pediuCodigo = true
+      try {
+        const cod = await sock.requestPairingCode(numero)
+        const bonito = cod.slice(0, 4) + '-' + cod.slice(4)
+        console.log('\n🔑 SEU CÓDIGO:  ' + bonito + '\n')
+        console.log('   No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho')
+        console.log('   > toque em "Conectar com número de telefone" (embaixo da câmera) e digite o código.')
+        console.log('   O código vale por pouco tempo. Se expirar, feche e abra de novo.\n')
+      } catch (e) {
+        pediuCodigo = false
+        console.log('⚠️  Não consegui gerar o código: ' + e.message + '. Tentando de novo…')
+      }
     }
     if (connection === 'open') {
       if (escutar && !avisouPronto) {
@@ -109,7 +142,8 @@ function conectar () {
         fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
         sair('O WhatsApp desconectou este PC. Rode de novo pra escanear o QR outra vez.')
       } else {
-        setTimeout(conectar, 2000) // normal logo depois de escanear o QR, ou se a internet cair
+        if (!state.creds.account && codigo !== DisconnectReason.restartRequired) pediuCodigo = false
+        setTimeout(conectar, 2000) // normal logo depois de parear, ou se a internet cair
       }
     }
   })

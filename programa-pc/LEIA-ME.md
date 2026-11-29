@@ -11,7 +11,8 @@ Transforma um vídeo em **figurinha animada com som** e manda pro seu WhatsApp, 
 ## Usar pelo celular (recomendado)
 
 1. No notebook, dê dois cliques em **ESCUTAR.bat** e deixe a janela aberta.
-2. Na primeira vez aparece um QR code: no celular, vá em **WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho** e escaneie.
+2. Na primeira vez ele pede seu número (com DDD) e mostra um **código de 8 letras**. No celular, vá em **WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e digite o código.
+   - Se o código não funcionar, feche e abra de novo (gera outro). Ainda com problema, rode `node enviar.mjs --escutar --qr` pra usar QR code.
 3. No celular, faça o vídeo no site <https://johnnyolima.github.io/so-as-quentes/> (ou use qualquer vídeo com som).
 4. Mande o vídeo pra **"Mensagem pra mim"** com a legenda **`!som`**.
    - `!som 3` começa no segundo 3.
