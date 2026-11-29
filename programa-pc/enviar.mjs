@@ -18,7 +18,8 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import readline from 'node:readline/promises'
-import { spawn } from 'node:child_process'
+import { spawn, exec } from 'node:child_process'
+import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import ffmpegPath from 'ffmpeg-static'
 import webpmux from 'node-webpmux'
@@ -53,7 +54,8 @@ const args = process.argv.slice(2)
 const flag = n => args.includes(n)
 const valor = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d }
 const inicio = Math.max(0, parseFloat(valor('--inicio', '0')) || 0)
-const escutar = flag('--escutar')
+const modoApp = flag('--app') || args.length === 0 // sem nada = abre o sistema completo no navegador
+const escutar = flag('--escutar') || modoApp
 let video = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--inicio')
 
 if (flag('--sair')) {
@@ -76,7 +78,7 @@ if (!escutar) {
 }
 
 // ---------------- conecta ----------------
-if (!instalarFormatoFigurinhaComSom()) sair('Versão do Baileys incompatível. Rode o INSTALAR.bat de novo.')
+if (!instalarFormatoFigurinhaComSom()) sair('Versão do Baileys incompatível. Apague a pasta node_modules e abra o SO-AS-QUENTES.bat de novo.')
 // login pela metade (pareamento que falhou) atrapalha a próxima tentativa: começa do zero
 try {
   const creds = JSON.parse(fs.readFileSync(path.join(PASTA_LOGIN, 'creds.json'), 'utf8'))
@@ -85,7 +87,7 @@ try {
 const { state, saveCreds } = await useMultiFileAuthState(PASTA_LOGIN)
 const usarQR = flag('--qr')
 let numero = ''
-if (!state.creds.account && !usarQR) {
+if (!state.creds.account && !usarQR && !modoApp) {
   console.log('\n📱 Primeira vez: vamos conectar este PC ao seu WhatsApp com um código.')
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
   numero = (await rl.question('   Digite seu número com DDD (ex.: 21998887777): ')).replace(/\D/g, '')
@@ -98,39 +100,104 @@ let version
 try { const r = await fetchLatestWaWebVersion(); if (r?.version) version = r.version } catch {}
 if (!version) { try { version = (await fetchLatestBaileysVersion()).version } catch {} }
 let pediuCodigo = false
+let qrPronto = false
+let sockAtual = null
+let conectado = false
+let codigoAtual = null
+let erroCodigo = null
 let jaEnviou = false
 let avisouPronto = false
 const vistos = new Set()
 
 conectar()
+if (modoApp) iniciarServidor()
+
+// ---------------- sistema no navegador ----------------
+function iniciarServidor () {
+  const PORTA = 3210
+  const pagina = [path.join(AQUI, '..', 'index.html'), path.join(AQUI, 'index.html')].find(f => fs.existsSync(f))
+  const json = (res, cod, obj) => { res.writeHead(cod, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)) }
+  const corpo = (req, max) => new Promise((ok, erro) => {
+    const partes = []; let tam = 0
+    req.on('data', c => { tam += c.length; if (tam > max) { erro(new Error('Arquivo grande demais (máx. 60 MB).')); req.destroy() } else partes.push(c) })
+    req.on('end', () => ok(Buffer.concat(partes))); req.on('error', erro)
+  })
+  let ocupado = false
+  const servidor = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x')
+      if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        if (!pagina) return json(res, 500, { erro: 'Não achei o index.html. Baixe o ZIP completo de novo.' })
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+        return res.end(fs.readFileSync(pagina))
+      }
+      if (url.pathname === '/api/status') {
+        return json(res, 200, { app: true, conectado, codigo: codigoAtual, erroCodigo, aguardando: !conectado && !state.creds.account, ocupado, conta: conectado ? usuario(sockAtual?.user?.id) : null })
+      }
+      if (req.method === 'POST' && url.pathname === '/api/conectar') {
+        const { numero: n } = JSON.parse((await corpo(req, 1e4)).toString() || '{}')
+        let num = String(n || '').replace(/\D/g, '')
+        if (num.length <= 11) num = '55' + num
+        if (num.length < 12) return json(res, 400, { erro: 'Número inválido. Use DDD + número, ex.: 21998887777' })
+        numero = num; codigoAtual = null; erroCodigo = null
+        if (qrPronto && sockAtual) await pedirCodigo(sockAtual)
+        return json(res, 200, { ok: true, codigo: codigoAtual, erroCodigo })
+      }
+      if (req.method === 'POST' && url.pathname === '/api/enviar') {
+        if (!conectado) return json(res, 409, { erro: 'Conecte o WhatsApp primeiro.' })
+        if (ocupado) return json(res, 429, { erro: 'Ainda estou terminando a figurinha anterior. Espere uns segundos.' })
+        ocupado = true
+        const tmp = path.join(os.tmpdir(), `so-as-quentes-${Date.now()}.bin`)
+        try {
+          fs.writeFileSync(tmp, await corpo(req, 60 * 1024 * 1024))
+          const comeco = Math.max(0, parseFloat(url.searchParams.get('inicio')) || 0)
+          const arqs = await gerarArquivos(tmp, comeco)
+          await enviarFigurinha(sockAtual, meuChat(sockAtual), arqs)
+          console.log('🔥 Figurinha com som enviada pelo sistema!\n')
+          return json(res, 200, { ok: true, kb: Math.round(arqs.bufFig.length / 1024), segundos: arqs.segundos })
+        } finally { ocupado = false; fs.rmSync(tmp, { force: true }) }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/desconectar') {
+        json(res, 200, { ok: true })
+        try { await sockAtual?.logout() } catch {}
+        fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
+        console.log('👋 WhatsApp desconectado. Abra o SO-AS-QUENTES.bat de novo pra conectar outra vez.')
+        return setTimeout(() => process.exit(0), 500)
+      }
+      json(res, 404, { erro: 'Não encontrado' })
+    } catch (e) { console.log('❌ ' + e.message); json(res, 500, { erro: e.message }) }
+  })
+  servidor.on('error', e => sair(e.code === 'EADDRINUSE' ? 'O Só as Quentes já está aberto em outra janela.' : e.message))
+  servidor.listen(PORTA, '0.0.0.0', () => {
+    const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)
+    console.log('\n🔥 Só as Quentes está aberto!')
+    console.log(`   No notebook:  http://localhost:${PORTA}`)
+    for (const ip of ips) console.log(`   No celular (mesmo Wi-Fi):  http://${ip}:${PORTA}`)
+    console.log('\n   Deixe esta janela aberta enquanto usa. Pra fechar, é só fechar a janela.\n')
+    if (!flag('--sem-navegador')) exec(process.platform === 'win32' ? `start "" http://localhost:${PORTA}` : `xdg-open http://localhost:${PORTA}`)
+  })
+}
 
 function conectar () {
   const sock = makeWASocket({
     auth: state, version, logger: pino({ level: 'silent' }),
     browser: Browsers.macOS('Chrome'), markOnlineOnConnect: false, syncFullHistory: false
   })
+  sockAtual = sock
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && usarQR) {
       console.log('\n📱 No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho, e escaneie:\n')
       qrcode.generate(qr, { small: true })
-    } else if (qr && numero && !pediuCodigo) {
-      pediuCodigo = true
-      try {
-        const cod = await sock.requestPairingCode(numero)
-        const bonito = cod.slice(0, 4) + '-' + cod.slice(4)
-        console.log('\n🔑 SEU CÓDIGO:  ' + bonito + '\n')
-        console.log('   No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho')
-        console.log('   > toque em "Conectar com número de telefone" (embaixo da câmera) e digite o código.')
-        console.log('   O código vale por pouco tempo. Se expirar, feche e abra de novo.\n')
-      } catch (e) {
-        pediuCodigo = false
-        console.log('⚠️  Não consegui gerar o código: ' + e.message + '. Tentando de novo…')
-      }
+    } else if (qr) {
+      qrPronto = true
+      if (numero && !pediuCodigo) await pedirCodigo(sock)
     }
     if (connection === 'open') {
-      if (escutar && !avisouPronto) {
+      conectado = true; codigoAtual = null; erroCodigo = null
+      if (modoApp) console.log('✅ WhatsApp conectado.')
+      if (escutar && !modoApp && !avisouPronto) {
         avisouPronto = true
         console.log('\n✅ Conectado! Deixe esta janela aberta.')
         console.log(`   No celular, mande um vídeo pra "Mensagem pra mim" com a legenda ${COMANDO}`)
@@ -161,6 +228,7 @@ function conectar () {
       }
     }
     if (connection === 'close') {
+      conectado = false
       const codigo = lastDisconnect?.error?.output?.statusCode
       if (codigo === DisconnectReason.loggedOut) {
         fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
@@ -178,6 +246,23 @@ function conectar () {
         try { await tratarMensagem(sock, m) } catch (e) { console.log('⚠️  ' + e.message) }
       }
     })
+  }
+}
+
+async function pedirCodigo (sock) {
+  pediuCodigo = true
+  try {
+    const cod = await sock.requestPairingCode(numero)
+    codigoAtual = cod.slice(0, 4) + '-' + cod.slice(4)
+    erroCodigo = null
+    console.log('\n🔑 SEU CÓDIGO:  ' + codigoAtual + '\n')
+    console.log('   No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho')
+    console.log('   > toque em "Conectar com número de telefone" (embaixo da câmera) e digite o código.')
+    console.log('   O código vale por pouco tempo. Se expirar, gere outro.\n')
+  } catch (e) {
+    pediuCodigo = false
+    erroCodigo = e.message
+    console.log('⚠️  Não consegui gerar o código: ' + e.message)
   }
 }
 

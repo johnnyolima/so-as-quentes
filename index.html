@@ -36,6 +36,11 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .big{display:block;width:100%;border:0;border-radius:14px;padding:14px;font:800 18px "Baloo 2";cursor:pointer;background:var(--acc);color:#fff;margin-top:12px}
 .big.alt{background:var(--acc2)}
 .big.dark{background:var(--ink);color:var(--bg)}
+.zap{border:2px solid var(--acc2);border-radius:14px;padding:12px;margin-bottom:12px}
+.zap input{width:100%;font:16px Nunito;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin:6px 0}
+.cod{display:block;font:800 34px "Baloo 2",sans-serif;letter-spacing:4px;text-align:center;margin:6px 0}
+body.app .soSite{display:none!important}
+body:not(.app) .soApp{display:none!important}
 .big:disabled{opacity:.5;cursor:wait}
 .small{color:var(--mut);font-size:14px;margin:6px 0 0}
 .warn{color:#d9480f;font-weight:700}
@@ -89,6 +94,20 @@ input[type=range]{height:32px}
   </section>
 
   <section class="card" id="panel">
+    <div class="zap soApp" id="zap">
+      <b id="zapSt">Verificando o WhatsApp…</b>
+      <div id="zapForm" hidden>
+        <p class="small">Conecte uma vez e pronto: a figurinha com som vai direto pro seu WhatsApp.</p>
+        <input type="tel" id="zapNum" inputmode="numeric" placeholder="Seu número com DDD, ex.: 21998887777" autocomplete="tel">
+        <button class="big alt" id="zapBtn" style="margin-top:4px">Gerar código de conexão</button>
+      </div>
+      <div id="zapCod" hidden>
+        <span class="cod" id="zapCode"></span>
+        <p class="small">No celular: WhatsApp → Configurações → <b>Aparelhos conectados</b> → Conectar aparelho → <b>Conectar com número de telefone</b> (embaixo da câmera) → digite o código.</p>
+        <button class="chip" id="zapNovo">Gerar outro código</button>
+      </div>
+      <button class="chip" id="zapSair" hidden style="margin-top:8px">Desconectar este PC</button>
+    </div>
     <div class="tabs" id="tabs">
       <button data-p="trecho" class="on">Trecho</button>
       <button data-p="legenda">Legenda</button>
@@ -186,8 +205,8 @@ input[type=range]{height:32px}
 
     <button class="big" id="go" disabled>Gerar figurinha com som</button>
     <p class="small" id="status">Escolha um vídeo pra começar.</p>
-    <button class="big dark" id="goW" disabled>🔥 Figurinha pronta pro WhatsApp (sem som)</button>
-    <p class="small">Sai no formato de figurinha (.webp animada, fundo transparente nas formas). No Android, é só compartilhar com o WhatsApp que ela já vai como figurinha.</p>
+    <button class="big dark soSite" id="goW" disabled>🔥 Figurinha pronta pro WhatsApp (sem som)</button>
+    <p class="small soSite">Sai no formato de figurinha (.webp animada, fundo transparente nas formas). No Android, é só compartilhar com o WhatsApp que ela já vai como figurinha.</p>
     <div id="outW" hidden>
       <img id="resW" alt="Prévia da figurinha pronta" style="width:min(100%,280px);display:block;margin:10px auto;background:repeating-conic-gradient(#0000 0 25%,#8883 0 50%) 0 0/20px 20px;border-radius:12px">
       <p class="small" id="sizeW"></p>
@@ -198,8 +217,10 @@ input[type=range]{height:32px}
     <div id="out">
       <video id="res" controls playsinline></video>
       <p class="small" id="size"></p>
-      <button class="big alt" id="share">📲 Mandar pro WhatsApp</button>
+      <button class="big soApp" id="sendZap">🔊 Mandar COM SOM pro meu WhatsApp</button>
+      <button class="big alt soSite" id="share">📲 Mandar pro WhatsApp</button>
       <button class="chip" id="dl" style="margin-top:8px">Baixar vídeo da figurinha</button>
+      <div class="soSite">
       <h3>Como virar figurinha com som no WhatsApp</h3>
       <ol>
         <li>Toque em <b>Mandar pro WhatsApp</b> e escolha a sua própria conversa (ou "Você").</li>
@@ -209,10 +230,12 @@ input[type=range]{height:32px}
       <p class="small">Se a opção de som não aparecer, atualize o WhatsApp — o recurso está sendo liberado aos poucos.</p>
       <h3>🔊 Som garantido (com o programa do PC)</h3>
       <ol>
-        <li>Deixe o <b>ESCUTAR.bat</b> aberto no notebook (<a href="https://github.com/johnnyolima/so-as-quentes/tree/main/programa-pc">como instalar</a>).</li>
-        <li>Toque em <b>Mandar pro WhatsApp</b> e envie o vídeo pra <b>"Mensagem pra mim"</b> com a legenda <b>!som</b>.</li>
-        <li>A figurinha com som volta na mesma conversa. Segure nela → <b>Adicionar aos favoritos</b>.</li>
+        <li>No notebook, abra o <b>SO-AS-QUENTES.bat</b> (<a href="https://github.com/johnnyolima/so-as-quentes/tree/main/programa-pc">como instalar</a>).</li>
+        <li>Ele abre este editor já ligado ao seu WhatsApp: é só gerar que a figurinha com som chega em "Mensagem pra mim".</li>
+        <li>No celular, use o endereço que aparece na janela do programa (mesmo Wi-Fi).</li>
       </ol>
+      </div>
+      <p class="small soApp">A figurinha chega em <b>"Mensagem pra mim"</b>. Toque pra ouvir, segure → <b>Adicionar aos favoritos</b>.</p>
     </div>
   </section>
 </main>
@@ -407,6 +430,7 @@ $('go').onclick=async()=>{
     $('size').innerHTML=`Tamanho: <b>${kb<1024?kb.toFixed(0)+' KB':(kb/1024).toFixed(2)+' MB'}</b> · ${outDur.toFixed(1)} s · ${outExt.toUpperCase()}`+(kb>1024?' <span class="warn">— acima de 1 MB; encurte o trecho.</span>':'');
     $('status').textContent='Figurinha pronta! Veja abaixo.'; st.busy=false; $('go').disabled=false;
     $('out').scrollIntoView({behavior:'smooth',block:'nearest'});
+    if(APP&&zapOk) mandarZap();
   };
   $('status').textContent='Gravando… não troque de aba.';
   vid.currentTime=st.start;
@@ -485,6 +509,40 @@ $('goW').onclick=async()=>{
 };
 $('shareW').onclick=()=>webpBlob&&shareFile(webpBlob,'so-as-quentes.webp');
 $('dlW').onclick=()=>webpBlob&&save(webpBlob,'so-as-quentes.webp');
+
+// ---------- sistema no notebook (programa do PC ligado) ----------
+let APP=false, zapOk=false;
+async function api(caminho,opcoes){ const r=await fetch(caminho,{cache:'no-store',...opcoes}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.erro||('Erro '+r.status)); return d; }
+async function zapStatus(){
+  let d; try{ d=await api('/api/status'); if(!d.app) throw 0; }catch{ if(APP){ zapOk=false; $('zapSt').textContent='⚠️ O programa do notebook foi fechado. Abra o SO-AS-QUENTES.bat de novo.'; $('sendZap').disabled=true; } return; }
+  if(!APP){ APP=true; document.body.classList.add('app'); $('go').textContent='🔊 Gerar e mandar COM SOM pro WhatsApp'; }
+  zapOk=d.conectado; $('sendZap').disabled=!zapOk||d.ocupado;
+  if(d.conectado){ $('zapSt').textContent='🟢 WhatsApp conectado'+(d.conta?` (${d.conta})`:''); $('zapForm').hidden=$('zapCod').hidden=true; $('zapSair').hidden=false; }
+  else { $('zapSair').hidden=true;
+    if(d.codigo){ $('zapSt').textContent='🟡 Falta digitar o código no celular'; $('zapCode').textContent=d.codigo; $('zapCod').hidden=false; $('zapForm').hidden=true; }
+    else { $('zapSt').textContent=d.aguardando?'🔴 WhatsApp não conectado':'🟡 Reconectando ao WhatsApp…'; $('zapForm').hidden=!d.aguardando; $('zapCod').hidden=true; }
+    if(d.erroCodigo) $('zapSt').textContent='⚠️ '+d.erroCodigo+' — tente gerar o código de novo.'; }
+}
+async function pedirCodigoZap(){
+  const n=$('zapNum').value.replace(/\D/g,''); if(n.length<10){ $('zapSt').textContent='⚠️ Digite seu número com DDD.'; return; }
+  $('zapBtn').disabled=true; $('zapSt').textContent='Gerando código…';
+  try{ await api('/api/conectar',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({numero:n})}); }
+  catch(e){ $('zapSt').textContent='⚠️ '+e.message; }
+  $('zapBtn').disabled=false; setTimeout(zapStatus,1500);
+}
+$('zapBtn').onclick=pedirCodigoZap;
+$('zapNovo').onclick=()=>{ $('zapCod').hidden=true; $('zapForm').hidden=false; };
+$('zapSair').onclick=async()=>{ if(!confirm('Desconectar este PC do seu WhatsApp?')) return; try{ await api('/api/desconectar',{method:'POST'}); }catch{} $('zapSt').textContent='Desconectado. Feche e abra o SO-AS-QUENTES.bat pra conectar de novo.'; };
+async function mandarZap(){
+  if(!outBlob) return;
+  if(!zapOk){ $('status').textContent='Conecte o WhatsApp (no topo) pra mandar com som.'; return; }
+  $('sendZap').disabled=true; $('status').textContent='🔊 Mandando a figurinha com som pro seu WhatsApp…';
+  try{ const d=await api('/api/enviar?inicio=0',{method:'POST',body:outBlob}); $('status').textContent=`🔥 Pronto! Figurinha com som (${d.segundos} s) enviada pra "Mensagem pra mim".`; }
+  catch(e){ $('status').textContent='❌ '+e.message; }
+  $('sendZap').disabled=!zapOk;
+}
+$('sendZap').onclick=mandarZap;
+if(location.protocol.startsWith('http')){ zapStatus(); setInterval(zapStatus,3000); }
 
 updDur();
 }

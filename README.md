@@ -6,7 +6,7 @@ e gera um vídeo curto (até ~1 MB) pronto para virar figurinha no criador do pr
 
 Acesse: https://johnnyolima.github.io/so-as-quentes/
 
-## 🔊 Figurinha COM SOM garantida
+## 🔊 Figurinha COM SOM direto no WhatsApp
 
-O site edita o vídeo; o **programa do PC** (pasta [`programa-pc`](programa-pc/LEIA-ME.md)) transforma em figurinha com som
-e manda pro seu WhatsApp. Mande o vídeo pra "Mensagem pra mim" com a legenda `!som` e ela volta pronta.
+Baixe o ZIP, abra o **SO-AS-QUENTES.bat** e pronto: o editor abre no navegador já ligado ao seu WhatsApp.
+Passo a passo em [`programa-pc/LEIA-ME.md`](programa-pc/LEIA-ME.md).
