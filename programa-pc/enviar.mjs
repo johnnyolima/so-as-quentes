@@ -1,0 +1,230 @@
+#!/usr/bin/env node
+// Só as Quentes 🔥 — transforma um vídeo em FIGURINHA COM SOM e manda pro seu WhatsApp ("Mensagem pra mim").
+//
+// Uso:
+//   node enviar.mjs <video>              manda a figurinha de um vídeo do PC (ou arraste o vídeo no ENVIAR.bat)
+//   node enviar.mjs <video> --inicio 2   começa no segundo 2
+//   node enviar.mjs <video> --teste      só gera os arquivos, não manda nada
+//   node enviar.mjs --escutar            fica ligado: mande um vídeo pra "Mensagem pra mim" com a legenda !som
+//                                        e ele responde com a figurinha com som (use o ESCUTAR.bat)
+//   node enviar.mjs --sair               desconecta este PC do seu WhatsApp
+//
+// A figurinha com som são dois arquivos (figurinha .webp animada + áudio .ogg/opus) ligados dentro
+// da mensagem. O WhatsApp não publicou esse formato; ele foi descoberto pela comunidade (nov/2026).
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import readline from 'node:readline/promises'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import ffmpegPath from 'ffmpeg-static'
+import webpmux from 'node-webpmux'
+import pino from 'pino'
+import qrcode from 'qrcode-terminal'
+import makeWASocket, {
+  useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage,
+  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser
+} from 'baileys'
+import { instalarFormatoFigurinhaComSom } from './formato.mjs'
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url))
+const PASTA_LOGIN = path.join(AQUI, 'login-whatsapp')
+const PASTA_SAIDA = path.join(AQUI, 'ultima-figurinha')
+const LIMITE_WEBP = 490 * 1024
+const MAX_FIG = 6 // segundos de animação
+const MAX_SOM = 10 // segundos de som
+const COMANDO = '!som'
+
+// ---------------- argumentos ----------------
+const args = process.argv.slice(2)
+const flag = n => args.includes(n)
+const valor = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d }
+const inicio = Math.max(0, parseFloat(valor('--inicio', '0')) || 0)
+const escutar = flag('--escutar')
+let video = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--inicio')
+
+if (flag('--sair')) {
+  fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
+  console.log('✅ Este PC foi desconectado. Remova também em WhatsApp > Aparelhos conectados.')
+  process.exit(0)
+}
+
+let arquivos = null
+if (!escutar) {
+  if (!video) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+    video = (await rl.question('🎬 Arraste o vídeo pra esta janela e aperte Enter: ')).trim()
+    rl.close()
+  }
+  video = video.replace(/^["']|["']$/g, '')
+  if (!fs.existsSync(video)) sair(`Não achei o arquivo: ${video}`)
+  try { arquivos = await gerarArquivos(video, inicio) } catch (e) { sair(e.message) }
+  if (flag('--teste')) { console.log('Modo teste: nada foi enviado.'); process.exit(0) }
+}
+
+// ---------------- conecta ----------------
+if (!instalarFormatoFigurinhaComSom()) sair('Versão do Baileys incompatível. Rode o INSTALAR.bat de novo.')
+const { state, saveCreds } = await useMultiFileAuthState(PASTA_LOGIN)
+const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+let jaEnviou = false
+let avisouPronto = false
+const vistos = new Set()
+
+conectar()
+
+function conectar () {
+  const sock = makeWASocket({
+    auth: state, version, logger: pino({ level: 'silent' }),
+    browser: ['Só as Quentes', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false
+  })
+  sock.ev.on('creds.update', saveCreds)
+
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr) {
+      console.log('\n📱 No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho, e escaneie:\n')
+      qrcode.generate(qr, { small: true })
+    }
+    if (connection === 'open') {
+      if (escutar && !avisouPronto) {
+        avisouPronto = true
+        console.log('\n✅ Conectado! Deixe esta janela aberta.')
+        console.log(`   No celular, mande um vídeo pra "Mensagem pra mim" com a legenda ${COMANDO}`)
+        console.log(`   (ou ${COMANDO} 2 pra começar no segundo 2). A figurinha com som volta na hora.\n`)
+      }
+      if (!escutar && !jaEnviou) {
+        jaEnviou = true
+        try {
+          await enviarFigurinha(sock, meuChat(sock), arquivos)
+          console.log('\n🔥 Pronto! Abra "Mensagem pra mim" no WhatsApp, toque na figurinha pra ouvir,')
+          console.log('   segure nela e toque em "Adicionar aos favoritos" pra usar em qualquer conversa.')
+          setTimeout(() => process.exit(0), 8000) // dá tempo de terminar a entrega
+        } catch (e) { sair('Erro ao enviar: ' + e.message) }
+      }
+    }
+    if (connection === 'close') {
+      const codigo = lastDisconnect?.error?.output?.statusCode
+      if (codigo === DisconnectReason.loggedOut) {
+        fs.rmSync(PASTA_LOGIN, { recursive: true, force: true })
+        sair('O WhatsApp desconectou este PC. Rode de novo pra escanear o QR outra vez.')
+      } else {
+        setTimeout(conectar, 2000) // normal logo depois de escanear o QR, ou se a internet cair
+      }
+    }
+  })
+
+  if (escutar) {
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+      for (const m of messages) {
+        try { await tratarMensagem(sock, m) } catch (e) { console.log('⚠️  ' + e.message) }
+      }
+    })
+  }
+}
+
+function meuChat (sock) { return jidNormalizedUser(sock.user.id) }
+function ehMeuChat (sock, jid) {
+  const meus = [sock.user?.id, sock.user?.lid].filter(Boolean).map(j => jidNormalizedUser(j))
+  return meus.includes(jidNormalizedUser(jid))
+}
+
+async function tratarMensagem (sock, m) {
+  if (!m.key?.fromMe || !ehMeuChat(sock, m.key.remoteJid) || vistos.has(m.key.id)) return
+  const conteudo = m.message?.ephemeralMessage?.message || m.message
+  const midia = conteudo?.videoMessage || conteudo?.documentMessage
+  const legenda = (midia?.caption || '').trim().toLowerCase()
+  if (!midia || !legenda.startsWith(COMANDO)) return
+  vistos.add(m.key.id)
+  const comeco = Math.max(0, parseFloat(legenda.slice(COMANDO.length)) || 0)
+  console.log(`📥 Vídeo recebido (começo ${comeco}s). Gerando…`)
+  const tmp = path.join(os.tmpdir(), `so-as-quentes-${Date.now()}.mp4`)
+  fs.writeFileSync(tmp, await downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage }))
+  try {
+    const arqs = await gerarArquivos(tmp, comeco)
+    await enviarFigurinha(sock, m.key.remoteJid, arqs)
+    console.log('🔥 Figurinha com som enviada!\n')
+  } catch (e) {
+    console.log('❌ ' + e.message)
+    await sock.sendMessage(m.key.remoteJid, { text: '❌ Só as Quentes: ' + e.message })
+  } finally { fs.rmSync(tmp, { force: true }) }
+}
+
+// ---------------- envio ----------------
+async function enviarFigurinha (sock, jid, { bufFig, bufSom, segundos }) {
+  const upload = sock.waUploadToServer
+  console.log('⬆️  Enviando arquivos pro WhatsApp…')
+  const { stickerMessage } = await generateWAMessageContent({ sticker: bufFig }, { upload })
+  const { audioMessage } = await generateWAMessageContent(
+    { audio: bufSom, mimetype: 'audio/ogg; codecs=opus', seconds: segundos, ptt: false }, { upload })
+  Object.assign(stickerMessage, { isAnimated: true, width: 512, height: 512 })
+  stickerMessage.__som = audioMessage // vira o campo 26 da figurinha (ver formato.mjs)
+  const mensagem = { stickerMessage, __figurinhaComSom: true } // vai dentro do campo 134
+  await sock.relayMessage(jid, mensagem, { messageId: generateMessageIDV2(sock.user.id) })
+}
+
+// ---------------- conversão (ffmpeg) ----------------
+async function gerarArquivos (entrada, comeco) {
+  fs.mkdirSync(PASTA_SAIDA, { recursive: true })
+  const arqSom = path.join(PASTA_SAIDA, 'som.ogg')
+  const arqFig = path.join(PASTA_SAIDA, 'figurinha.webp')
+
+  console.log('🔊 Separando o som…')
+  try {
+    await ffmpeg(['-ss', String(comeco), '-i', entrada, '-t', String(MAX_SOM), '-vn', '-map', '0:a:0',
+      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-application', 'audio', arqSom])
+  } catch {
+    throw new Error('Esse vídeo não tem som. A figurinha com som precisa de um vídeo com áudio.')
+  }
+  let segundos = 0
+  try { await ffmpeg(['-i', arqSom]) } catch (e) { segundos = duracaoDoLog(e.log || '') }
+  segundos = Math.max(1, Math.round(segundos || MAX_SOM))
+
+  console.log('🖼️  Montando a figurinha animada…')
+  const tentativas = [[15, 70], [12, 55], [10, 45], [10, 35], [8, 30], [6, 25], [5, 20]]
+  let ok = false
+  for (const [fps, q] of tentativas) {
+    await ffmpeg(['-ss', String(comeco), '-i', entrada, '-t', String(MAX_FIG), '-an',
+      '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:-1:-1:color=0x00000000,format=rgba`,
+      '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '6',
+      '-loop', '0', '-preset', 'picture', '-vsync', '0', arqFig])
+    if (fs.statSync(arqFig).size <= LIMITE_WEBP) { ok = true; break }
+  }
+  if (!ok) throw new Error('Não consegui deixar a figurinha abaixo de 500 KB. Use um trecho mais curto.')
+
+  // EXIF: dados do pacote + "sound-sha256" (hash do áudio), que liga a figurinha ao som
+  const bufSom = fs.readFileSync(arqSom)
+  const info = {
+    'sticker-pack-id': 'so-as-quentes-' + crypto.randomBytes(6).toString('hex'),
+    'sticker-pack-name': 'Só as Quentes 🔥',
+    'sticker-pack-publisher': '@johnnyolima',
+    emojis: ['🔥'],
+    'sound-sha256': crypto.createHash('sha256').update(bufSom).digest('base64')
+  }
+  const json = Buffer.from(JSON.stringify(info), 'utf8')
+  const cab = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0, 0, 0, 0, 0x16, 0x00, 0x00, 0x00])
+  cab.writeUInt32LE(json.length, 14)
+  const img = new webpmux.Image()
+  await img.load(arqFig)
+  img.exif = Buffer.concat([cab, json])
+  await img.save(arqFig)
+  const bufFig = fs.readFileSync(arqFig)
+  console.log(`✅ Figurinha: ${(bufFig.length / 1024).toFixed(0)} KB · som: ${segundos} s`)
+  return { bufFig, bufSom, segundos }
+}
+
+function ffmpeg (argumentos) {
+  return new Promise((ok, erro) => {
+    const p = spawn(ffmpegPath, ['-hide_banner', '-y', ...argumentos])
+    let log = ''
+    p.stderr.on('data', d => { log += d })
+    p.on('error', e => erro(e))
+    p.on('close', c => (c === 0 ? ok(log) : erro(Object.assign(new Error(log.split('\n').slice(-6).join('\n')), { log }))))
+  })
+}
+function duracaoDoLog (log) {
+  const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(log)
+  return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0
+}
+
+function sair (msg) { console.error('\n❌ ' + msg); process.exit(1) }
