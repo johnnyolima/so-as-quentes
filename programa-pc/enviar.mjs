@@ -27,9 +27,9 @@ import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, downloadMediaMessage, Browsers,
-  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser, jidDecode, normalizeMessageContent, getMediaKeys
+  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser, jidDecode, normalizeMessageContent, getMediaKeys, downloadContentFromMessage, proto
 } from 'baileys'
-import { instalarFormatoFigurinhaComSom } from './formato.mjs'
+import { instalarFormatoFigurinhaComSom, capturarFigurinhasComSom, campo, campos } from './formato.mjs'
 
 // a biblioteca de criptografia do WhatsApp (libsignal) imprime as chaves da sessão na tela: esconde isso
 for (const nivel of ['log', 'info', 'warn']) {
@@ -324,8 +324,55 @@ async function enviarFigurinha (sock, jid, { bufFig, bufSom, segundos }, modo = 
   if (modo !== 'mudo') stickerMessage.__som = audioMessage // vira o campo 26 da figurinha (ver formato.mjs)
   const mensagem = { stickerMessage }
   if (modo === '134') mensagem.__embrulhar134 = true // formato novo do app oficial
+  try {
+    fs.mkdirSync(PASTA_SAIDA, { recursive: true })
+    fs.writeFileSync(path.join(PASTA_SAIDA, 'enviada.json'), JSON.stringify({ modo, sticker: paraObjeto(proto.Message.StickerMessage, stickerMessage), audio: paraObjeto(proto.Message.AudioMessage, audioMessage) }, null, 2))
+  } catch {}
   await sock.relayMessage(jid, mensagem, { messageId: generateMessageIDV2(sock.user.id) })
 }
+
+// ---------------- captura de figurinha com som de verdade (pra comparar) ----------------
+function paraObjeto (Tipo, obj) {
+  const o = Tipo.toObject(Tipo.fromObject(obj), { bytes: String, longs: String, defaults: false })
+  return o
+}
+function descreverCampos (buf) {
+  return campos(buf).map(([n, v]) => [n, Buffer.isBuffer(v) ? (v.length <= 40 ? 'hex:' + v.toString('hex') : `${v.length} bytes`) : v])
+}
+capturarFigurinhasComSom(async (c134) => {
+  try {
+    const agora = new Date().toISOString().replace(/[:.]/g, '-')
+    const interna = campo(c134, 1)
+    const bytesFig = campo(interna, 26)
+    const bytesSom = campo(bytesFig, 26)
+    const fig = proto.Message.StickerMessage.decode(bytesFig)
+    const som = bytesSom ? proto.Message.AudioMessage.decode(bytesSom) : null
+    const info = {
+      quando: agora,
+      campos134: descreverCampos(c134),
+      camposMensagemInterna: descreverCampos(interna),
+      camposFigurinha: descreverCampos(bytesFig),
+      camposAudio: bytesSom ? descreverCampos(bytesSom) : null,
+      figurinha: proto.Message.StickerMessage.toObject(fig, { bytes: String, longs: String }),
+      audio: som ? proto.Message.AudioMessage.toObject(som, { bytes: String, longs: String }) : null
+    }
+    fs.mkdirSync(PASTA_SAIDA, { recursive: true })
+    const base = path.join(PASTA_SAIDA, 'capturada-' + agora)
+    const baixar = async (msg, tipo) => { const ch = []; for await (const c of await downloadContentFromMessage(msg, tipo)) ch.push(c); return Buffer.concat(ch) }
+    try {
+      const webp = await baixar(fig, 'sticker'); fs.writeFileSync(base + '.webp', webp)
+      const img = new webpmux.Image(); await img.load(webp); info.exifFigurinha = img.exif ? img.exif.toString('latin1') : null
+    } catch (e) { info.erroFigurinha = e.message }
+    if (som) {
+      try {
+        const audio = await baixar(som, 'audio'); fs.writeFileSync(base + '-som.bin', audio)
+        try { await ffmpeg(['-i', base + '-som.bin']) } catch (e) { info.infoAudio = (e.log || '').split('\n').filter(l => /Input|Duration|Stream/.test(l)).join('\n') }
+      } catch (e) { info.erroAudio = e.message }
+    }
+    fs.writeFileSync(base + '.json', JSON.stringify(info, null, 2))
+    console.log(`\n📦 Figurinha com som capturada! Detalhes em: ${base}.json\n`)
+  } catch (e) { console.log('⚠️  Não consegui analisar a figurinha capturada: ' + e.message) }
+})
 
 // streamingSidecar: pra cada pedaço de 64 KiB do áudio criptografado, HMAC-SHA256 (cortado em 10 bytes)
 // dos 16 bytes anteriores (o IV no primeiro pedaço) + o pedaço. O WhatsApp usa isso pra tocar o áudio.
@@ -352,8 +399,9 @@ async function gerarArquivos (entrada, comeco) {
 
   console.log('🔊 Separando o som…')
   try {
-    await ffmpeg(['-ss', String(comeco), '-i', entrada, '-t', String(MAX_SOM), '-vn', '-map', '0:a:0',
-      '-af', FILTRO_SOM, '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '64k', '-application', 'audio', arqSom])
+    // -avoid_negative_ts make_zero: sem isso o áudio cortado pode não tocar no iPhone
+    await ffmpeg(['-i', entrada, '-ss', String(comeco), '-t', String(MAX_SOM), '-vn', '-map', '0:a:0', '-map_metadata', '-1',
+      '-af', FILTRO_SOM, '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '64k', '-avoid_negative_ts', 'make_zero', arqSom])
   } catch {
     throw new Error('Esse vídeo não tem som. A figurinha com som precisa de um vídeo com áudio.')
   }

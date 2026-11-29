@@ -2,6 +2,7 @@
 // Formato simples: Message { stickerMessage { ..., campo26: AudioMessage } }
 // Formato embrulhado (opcional): Message.campo134 { campo1: Message { stickerMessage { ..., campo26: AudioMessage } } }
 import { proto } from 'baileys'
+import protobuf from 'protobufjs/minimal.js'
 
 let instalado = false
 export function instalarFormatoFigurinhaComSom () {
@@ -30,4 +31,39 @@ export function instalarFormatoFigurinhaComSom () {
     return w.ldelim()
   }
   return true
+}
+
+// lê os campos de primeiro nível de uma mensagem protobuf: [[numero, bytes|valor], ...]
+export function campos (buf) {
+  const r = protobuf.Reader.create(buf); const out = []
+  while (r.pos < r.len) {
+    const t = r.uint32(); const n = t >>> 3; const tipo = t & 7
+    if (tipo === 2) out.push([n, Buffer.from(r.bytes())])
+    else if (tipo === 0) out.push([n, Number(r.uint64())])
+    else if (tipo === 5) out.push([n, r.fixed32()])
+    else if (tipo === 1) out.push([n, String(r.fixed64())])
+    else r.skipType(tipo)
+  }
+  return out
+}
+export const campo = (buf, n) => campos(buf).find(c => c[0] === n)?.[1]
+
+// avisa quando chegar uma mensagem com o campo 134 (figurinha com som feita pelo app oficial)
+let aoCapturar = null
+let ganchoInstalado = false
+export function capturarFigurinhasComSom (callback) {
+  aoCapturar = callback
+  if (ganchoInstalado) return
+  ganchoInstalado = true
+  const Msg = proto.Message
+  const original = Msg.decode
+  Msg.decode = function (r, l, e) {
+    if (!(r instanceof protobuf.Reader)) r = protobuf.Reader.create(r)
+    const ini = r.pos; const fim = l === undefined ? r.len : r.pos + l
+    const m = original.call(this, r, l, e)
+    try {
+      if (aoCapturar) { const c134 = campo(r.buf.subarray(ini, fim), 134); if (c134) aoCapturar(c134) }
+    } catch {}
+    return m
+  }
 }
