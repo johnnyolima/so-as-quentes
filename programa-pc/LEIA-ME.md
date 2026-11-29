@@ -43,5 +43,5 @@ node enviar.mjs --sair                    desconecta
 ## Como funciona (técnico)
 
 A figurinha com som são dois arquivos enviados separados — a figurinha `.webp` animada e o áudio `.ogg` (Opus, mono, 48 kHz) —
-com o áudio dentro da figurinha: `Message { stickerMessage { ..., campo26: AudioMessage } }`. O EXIF da figurinha leva
+com o áudio dentro da figurinha, embrulhada no campo novo 134: `Message.campo134 { campo1: Message { stickerMessage { ..., campo26: AudioMessage } } }` (`--simples` manda sem o embrulho). O EXIF da figurinha leva
 `"sound-sha256"` (SHA-256 em base64 do áudio). O Baileys ainda não conhece esse campo, então `formato.mjs` ensina o codificador a gravá-lo.

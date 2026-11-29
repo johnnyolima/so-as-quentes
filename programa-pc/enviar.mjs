@@ -47,7 +47,8 @@ const LIMITE_WEBP = 490 * 1024
 const MAX_FIG = 6 // segundos de animação
 const MAX_SOM = 10 // segundos de som
 const COMANDO = '!som'
-const MODO = process.argv.includes('--embrulhado') ? '134' : 'simples'
+// no teste do Johnny, só o formato novo (campo 134) tocou som; --simples usa o formato antigo
+const MODO = process.argv.includes('--simples') ? 'simples' : '134'
 
 // ---------------- argumentos ----------------
 const args = process.argv.slice(2)
