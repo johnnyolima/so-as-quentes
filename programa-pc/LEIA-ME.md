@@ -20,7 +20,7 @@ Transforma um vídeo em **figurinha animada com som** e manda pro seu WhatsApp, 
 
 ## Usar pelo PC
 
-Arraste o vídeo em cima do **ENVIAR.bat**. A figurinha chega em "Mensagem pra mim".
+Dê dois cliques no **ENVIAR.bat**, escolha o vídeo na janela e aperte Enter. A figurinha com som chega em "Mensagem pra mim" no seu WhatsApp. (Também dá pra arrastar o vídeo em cima do ENVIAR.bat.)
 
 ## Desconectar
 

@@ -26,7 +26,7 @@ import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion, fetchLatestBaileysVersion, downloadMediaMessage, Browsers,
-  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser
+  generateWAMessageContent, generateMessageIDV2, jidNormalizedUser, jidDecode, normalizeMessageContent
 } from 'baileys'
 import { instalarFormatoFigurinhaComSom } from './formato.mjs'
 
@@ -158,29 +158,44 @@ function conectar () {
 }
 
 function meuChat (sock) { return jidNormalizedUser(sock.user.id) }
-function ehMeuChat (sock, jid) {
-  const meus = [sock.user?.id, sock.user?.lid].filter(Boolean).map(j => jidNormalizedUser(j))
-  return meus.includes(jidNormalizedUser(jid))
+const usuario = j => (j ? jidDecode(j)?.user : undefined)
+function ehMeuChat (sock, key) {
+  // "Mensagem pra mim" pode vir com o número (@s.whatsapp.net) ou com o identificador interno (@lid)
+  const meus = new Set([usuario(sock.user?.id), usuario(sock.user?.lid)].filter(Boolean))
+  return [key.remoteJid, key.remoteJidAlt, key.participant].some(j => j && !j.endsWith('@g.us') && meus.has(usuario(j)))
 }
 
 async function tratarMensagem (sock, m) {
-  if (!m.key?.fromMe || !ehMeuChat(sock, m.key.remoteJid) || vistos.has(m.key.id)) return
-  const conteudo = m.message?.ephemeralMessage?.message || m.message
+  if (!m.key?.fromMe || !m.message || vistos.has(m.key.id)) return
+  const conteudo = normalizeMessageContent(m.message)
   const midia = conteudo?.videoMessage || conteudo?.documentMessage
-  const legenda = (midia?.caption || '').trim().toLowerCase()
-  if (!midia || !legenda.startsWith(COMANDO)) return
+  const legenda = (midia?.caption || conteudo?.imageMessage?.caption || '').trim().toLowerCase()
+  if (!legenda.startsWith(COMANDO)) return
   vistos.add(m.key.id)
+  const tipo = Object.keys(conteudo || {}).filter(k => k !== 'messageContextInfo').join(',')
+  console.log(`👀 Vi "${legenda}" (${tipo}) na conversa ${m.key.remoteJid}`)
+  if (!ehMeuChat(sock, m.key)) {
+    console.log(`   Ignorei: só respondo na conversa "Mensagem pra mim". (eu = ${sock.user?.id} / ${sock.user?.lid || 'sem lid'})`)
+    return
+  }
+  const responder = m.key.remoteJid
+  if (!midia) {
+    await sock.sendMessage(responder, { text: '⚠️ Só as Quentes: mande um VÍDEO com a legenda !som (não foto nem texto).' })
+    console.log('   Não tinha vídeo na mensagem.')
+    return
+  }
   const comeco = Math.max(0, parseFloat(legenda.slice(COMANDO.length)) || 0)
-  console.log(`📥 Vídeo recebido (começo ${comeco}s). Gerando…`)
+  console.log(`📥 Vídeo recebido (começo ${comeco}s). Baixando…`)
+  await sock.sendMessage(responder, { text: '⏳ Só as Quentes: gerando sua figurinha com som…' })
   const tmp = path.join(os.tmpdir(), `so-as-quentes-${Date.now()}.mp4`)
-  fs.writeFileSync(tmp, await downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage }))
   try {
+    fs.writeFileSync(tmp, await downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage, logger: pino({ level: 'silent' }) }))
     const arqs = await gerarArquivos(tmp, comeco)
-    await enviarFigurinha(sock, m.key.remoteJid, arqs)
+    await enviarFigurinha(sock, responder, arqs)
     console.log('🔥 Figurinha com som enviada!\n')
   } catch (e) {
     console.log('❌ ' + e.message)
-    await sock.sendMessage(m.key.remoteJid, { text: '❌ Só as Quentes: ' + e.message })
+    await sock.sendMessage(responder, { text: '❌ Só as Quentes: ' + e.message })
   } finally { fs.rmSync(tmp, { force: true }) }
 }
 
