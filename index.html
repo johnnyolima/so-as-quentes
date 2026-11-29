@@ -451,7 +451,7 @@ $('goW').onclick=async()=>{
   if(st.busy||!vid.videoWidth) return;
   stopAll(); st.busy=true; $('goW').disabled=$('go').disabled=true;
   try{
-    const fps=12, outDur=Math.min((st.end-st.start)/rate(),10), n=Math.max(1,Math.round(outDur*fps)), bmps=[];
+    const fps=10, outDur=Math.min((st.end-st.start)/rate(),10), n=Math.max(1,Math.round(outDur*fps)), bmps=[];
     for(let i=0;i<n;i++){
       const t=Math.min(st.start+i/fps*rate(),st.end-0.02);
       if(Math.abs(vid.currentTime-t)>0.001){ vid.currentTime=t; await new Promise(r=>vid.addEventListener('seeked',r,{once:true})); }
@@ -459,14 +459,15 @@ $('goW').onclick=async()=>{
       $('status').textContent=`Montando a figurinha… ${Math.round((i+1)/n*100)}%`;
     }
     const tmp=document.createElement('canvas'); tmp.width=tmp.height=S; const tc=tmp.getContext('2d');
-    let blob=null;
-    outer: for(const stride of [1,2,3]) for(const q of [0.7,0.55,0.4,0.3,0.2]){
-      $('status').textContent=`Compactando (qualidade ${Math.round(q*100)}%)…`;
-      const frames=[];
+    const LIM=480*1024;
+    const enc=async(stride,q)=>{ $('status').textContent='Compactando a figurinha…'; const frames=[];
       for(let i=0;i<bmps.length;i+=stride){ tc.clearRect(0,0,S,S); tc.drawImage(bmps[i],0,0); frames.push(await (await toBlob(tmp,q)).arrayBuffer()); }
-      blob=muxWebp(frames,Math.round(1000*stride/fps));
-      if(blob.size<=490*1024) break outer;
-    }
+      return muxWebp(frames,Math.round(1000*stride/fps)); };
+    // 1 passada de teste e, se passar do limite, ajusta pulando quadros e/ou baixando a qualidade
+    let blob=await enc(1,0.6);
+    if(blob.size>LIM){ const stride=Math.min(3,Math.ceil(blob.size/LIM)); blob=await enc(stride,0.6);
+      if(blob.size>LIM) blob=await enc(stride,0.3);
+      if(blob.size>LIM&&stride<3) blob=await enc(3,0.3); }
     bmps.forEach(b=>b.close());
     webpBlob=blob; $('resW').src=URL.createObjectURL(blob); $('outW').hidden=false;
     const kb=blob.size/1024;
