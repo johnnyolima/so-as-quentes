@@ -47,6 +47,8 @@ const LIMITE_WEBP = 490 * 1024
 const MAX_FIG = 6 // segundos de animação
 const MAX_SOM = 10 // segundos de som
 const COMANDO = '!som'
+// deixa o som alto e por igual: normaliza o volume (como música de streaming, só que mais alto) e evita estourar
+const FILTRO_SOM = 'loudnorm=I=-11:TP=-1:LRA=7,alimiter=limit=0.95'
 // no teste do Johnny, só o formato novo (campo 134) tocou som; --simples usa o formato antigo
 const MODO = process.argv.includes('--simples') ? 'simples' : '134'
 
@@ -332,7 +334,7 @@ async function gerarArquivos (entrada, comeco) {
   console.log('🔊 Separando o som…')
   try {
     await ffmpeg(['-ss', String(comeco), '-i', entrada, '-t', String(MAX_SOM), '-vn', '-map', '0:a:0',
-      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-application', 'audio', arqSom])
+      '-af', FILTRO_SOM, '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '64k', '-application', 'audio', arqSom])
   } catch {
     throw new Error('Esse vídeo não tem som. A figurinha com som precisa de um vídeo com áudio.')
   }
