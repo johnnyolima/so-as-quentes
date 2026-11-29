@@ -30,6 +30,15 @@ import makeWASocket, {
 } from 'baileys'
 import { instalarFormatoFigurinhaComSom } from './formato.mjs'
 
+// a biblioteca de criptografia do WhatsApp (libsignal) imprime as chaves da sessão na tela: esconde isso
+for (const nivel of ['log', 'info', 'warn']) {
+  const original = console[nivel].bind(console)
+  console[nivel] = (...a) => {
+    if (typeof a[0] === 'string' && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Failed to decrypt message with any known session|Session error)/.test(a[0])) return
+    original(...a)
+  }
+}
+
 const AQUI = path.dirname(fileURLToPath(import.meta.url))
 const PASTA_LOGIN = path.join(AQUI, 'login-whatsapp')
 const PASTA_SAIDA = path.join(AQUI, 'ultima-figurinha')
