@@ -35,6 +35,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .chip.on{outline:3px solid var(--acc);outline-offset:-1px}
 .big{display:block;width:100%;border:0;border-radius:14px;padding:14px;font:800 18px "Baloo 2";cursor:pointer;background:var(--acc);color:#fff;margin-top:12px}
 .big.alt{background:var(--acc2)}
+.big.dark{background:var(--ink);color:var(--bg)}
 .big:disabled{opacity:.5;cursor:wait}
 .small{color:var(--mut);font-size:14px;margin:6px 0 0}
 .warn{color:#d9480f;font-weight:700}
@@ -185,13 +186,20 @@ input[type=range]{height:32px}
 
     <button class="big" id="go" disabled>Gerar figurinha com som</button>
     <p class="small" id="status">Escolha um vídeo pra começar.</p>
+    <button class="big dark" id="goW" disabled>🔥 Figurinha pronta pro WhatsApp (sem som)</button>
+    <p class="small">Sai no formato de figurinha (.webp animada, fundo transparente nas formas). No Android, é só compartilhar com o WhatsApp que ela já vai como figurinha.</p>
+    <div id="outW" hidden>
+      <img id="resW" alt="Prévia da figurinha pronta" style="width:min(100%,280px);display:block;margin:10px auto;background:repeating-conic-gradient(#0000 0 25%,#8883 0 50%) 0 0/20px 20px;border-radius:12px">
+      <p class="small" id="sizeW"></p>
+      <button class="big alt" id="shareW">📲 Mandar figurinha pro WhatsApp</button>
+      <button class="chip" id="dlW" style="margin-top:8px">Baixar figurinha (.webp)</button>
+    </div>
 
     <div id="out">
       <video id="res" controls playsinline></video>
       <p class="small" id="size"></p>
       <button class="big alt" id="share">📲 Mandar pro WhatsApp</button>
       <button class="chip" id="dl" style="margin-top:8px">Baixar vídeo da figurinha</button>
-      <button class="chip" id="dlImg" style="margin-top:8px">Baixar só a imagem (.webp)</button>
       <h3>Como virar figurinha com som no WhatsApp</h3>
       <ol>
         <li>Toque em <b>Mandar pro WhatsApp</b> e escolha a sua própria conversa (ou "Você").</li>
@@ -264,7 +272,7 @@ vid.onloadedmetadata=()=>{
   ['start','end'].forEach(id=>$(id).max=D.toFixed(1));
   st.start=0; st.end=Math.min(D,5); $('start').value=0; $('end').value=st.end; updDur();
   $('drop').hidden=true; cv.hidden=false; $('hint').hidden=false; $('playRow').hidden=false;
-  $('go').disabled=false; $('status').textContent=vid.videoWidth?'Pronto! Ajuste e clique em gerar.':'Esse arquivo não tem imagem — escolha um vídeo.';
+  $('go').disabled=$('goW').disabled=false; $('status').textContent=vid.videoWidth?'Pronto! Ajuste e clique em gerar.':'Esse arquivo não tem imagem — escolha um vídeo.';
   vid.currentTime=0;
 };
 vid.onerror=()=>$('status').textContent='Não consegui abrir esse vídeo. Tente um MP4.';
@@ -327,9 +335,9 @@ function drawCaption(){
     ctx.fillText(l,cx,y); });
   capBox={x:cx-w/2-20,y:top-14,w:w+40,h:h+28};
 }
-function draw(){
+function draw(transp){
   ctx.clearRect(0,0,S,S);
-  ctx.fillStyle=st.bg; ctx.fillRect(0,0,S,S);
+  if(!transp){ ctx.fillStyle=st.bg; ctx.fillRect(0,0,S,S); }
   if(vid.videoWidth){
     ctx.save(); shapePath(ctx); ctx.clip();
     const vw=vid.videoWidth, vh=vid.videoHeight, sc=Math.max(S/vw,S/vh)*st.zoom;
@@ -408,18 +416,68 @@ $('go').onclick=async()=>{
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 $('dl').onclick=()=>outBlob&&save(outBlob,`figurinha-com-som.${outExt}`);
-$('share').onclick=async()=>{
-  if(!outBlob) return;
-  const file=new File([outBlob],`so-as-quentes.${outExt}`,{type:outBlob.type.split(';')[0]});
+$('share').onclick=()=>outBlob&&shareFile(outBlob,`so-as-quentes.${outExt}`);
+async function shareFile(blob,name){
+  const file=new File([blob],name,{type:blob.type.split(';')[0]});
   if(navigator.canShare&&navigator.canShare({files:[file]})){
-    try{ await navigator.share({files:[file],title:'Só as Quentes 🔥'}); $('status').textContent='Escolha o WhatsApp e a conversa pra enviar.'; }
+    try{ await navigator.share({files:[file]}); $('status').textContent='Escolha o WhatsApp e a conversa pra enviar.'; }
     catch(e){ if(e.name!=='AbortError') $('status').textContent='Não deu pra compartilhar. Use o botão Baixar.'; }
-  } else {
-    save(outBlob,`so-as-quentes.${outExt}`);
-    $('status').textContent='Esse navegador não compartilha arquivos, então baixei o vídeo. No celular o botão abre o WhatsApp direto.';
+  } else { save(blob,name); $('status').textContent='Esse navegador não compartilha arquivos, então baixei. No celular o botão abre o WhatsApp direto.'; }
+}
+
+// ---------- figurinha .webp animada (formato do WhatsApp) ----------
+let webpBlob=null;
+const toBlob=(c,q)=>new Promise(r=>c.toBlob(r,'image/webp',q));
+function riff(buf){ const v=new DataView(buf), out=[]; let p=12;
+  while(p+8<=buf.byteLength){ const id=String.fromCharCode(...new Uint8Array(buf,p,4)), sz=v.getUint32(p+4,true);
+    out.push({id,data:new Uint8Array(buf,p+8,sz)}); p+=8+sz+(sz&1); } return out; }
+function chunk(id,data){ const b=new Uint8Array(8+data.length+(data.length&1));
+  for(let i=0;i<4;i++) b[i]=id.charCodeAt(i); new DataView(b.buffer).setUint32(4,data.length,true); b.set(data,8); return b; }
+const u24=(a,o,v)=>{a[o]=v&255;a[o+1]=(v>>8)&255;a[o+2]=(v>>16)&255;};
+function muxWebp(frames,ms){
+  const parts=[]; const vp8x=new Uint8Array(10); vp8x[0]=0x12; u24(vp8x,4,S-1); u24(vp8x,7,S-1); parts.push(chunk('VP8X',vp8x));
+  parts.push(chunk('ANIM',new Uint8Array([0,0,0,0,0,0])));
+  for(const f of frames){
+    const body=riff(f).filter(c=>['ALPH','VP8 ','VP8L'].includes(c.id)).map(c=>chunk(c.id,c.data));
+    const hdr=new Uint8Array(16); u24(hdr,6,S-1); u24(hdr,9,S-1); u24(hdr,12,ms); hdr[15]=0x02;
+    const len=16+body.reduce((s,b)=>s+b.length,0), d=new Uint8Array(len); d.set(hdr,0); let o=16; for(const b of body){d.set(b,o);o+=b.length;}
+    parts.push(chunk('ANMF',d));
   }
+  const total=4+parts.reduce((s,b)=>s+b.length,0), out=new Uint8Array(8+total);
+  out.set([82,73,70,70]); new DataView(out.buffer).setUint32(4,total,true); out.set([87,69,66,80],8);
+  let o=12; for(const p of parts){out.set(p,o);o+=p.length;} return new Blob([out],{type:'image/webp'});
+}
+$('goW').onclick=async()=>{
+  if(st.busy||!vid.videoWidth) return;
+  stopAll(); st.busy=true; $('goW').disabled=$('go').disabled=true;
+  try{
+    const fps=12, outDur=Math.min((st.end-st.start)/rate(),10), n=Math.max(1,Math.round(outDur*fps)), bmps=[];
+    for(let i=0;i<n;i++){
+      const t=Math.min(st.start+i/fps*rate(),st.end-0.02);
+      if(Math.abs(vid.currentTime-t)>0.001){ vid.currentTime=t; await new Promise(r=>vid.addEventListener('seeked',r,{once:true})); }
+      draw(true); bmps.push(await createImageBitmap(cv));
+      $('status').textContent=`Montando a figurinha… ${Math.round((i+1)/n*100)}%`;
+    }
+    const tmp=document.createElement('canvas'); tmp.width=tmp.height=S; const tc=tmp.getContext('2d');
+    let blob=null;
+    outer: for(const stride of [1,2,3]) for(const q of [0.7,0.55,0.4,0.3,0.2]){
+      $('status').textContent=`Compactando (qualidade ${Math.round(q*100)}%)…`;
+      const frames=[];
+      for(let i=0;i<bmps.length;i+=stride){ tc.clearRect(0,0,S,S); tc.drawImage(bmps[i],0,0); frames.push(await (await toBlob(tmp,q)).arrayBuffer()); }
+      blob=muxWebp(frames,Math.round(1000*stride/fps));
+      if(blob.size<=490*1024) break outer;
+    }
+    bmps.forEach(b=>b.close());
+    webpBlob=blob; $('resW').src=URL.createObjectURL(blob); $('outW').hidden=false;
+    const kb=blob.size/1024;
+    $('sizeW').innerHTML=`Tamanho: <b>${kb.toFixed(0)} KB</b> · ${outDur.toFixed(1)} s`+(kb>500?' <span class="warn">— acima de 500 KB; o WhatsApp pode recusar. Encurte o trecho.</span>':'');
+    $('status').textContent='Figurinha pronta! Toque em Mandar figurinha pro WhatsApp.';
+    $('outW').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }catch(e){ $('status').textContent='Não consegui montar a figurinha: '+e.message; }
+  st.busy=false; $('goW').disabled=$('go').disabled=false;
 };
-$('dlImg').onclick=()=>cv.toBlob(b=>b&&save(b,'figurinha.webp'),'image/webp',.9);
+$('shareW').onclick=()=>webpBlob&&shareFile(webpBlob,'so-as-quentes.webp');
+$('dlW').onclick=()=>webpBlob&&save(webpBlob,'so-as-quentes.webp');
 
 updDur();
 }
