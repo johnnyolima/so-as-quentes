@@ -9,6 +9,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff8e7,#16120a);--card:light-dark(#ffffff,#221c10);--ink:light-dark(#1d1708,#fdf3d8);--mut:light-dark(#6b5f40,#c9b88c);--acc:#ff5a1f;--acc2:#1fb86b;--line:light-dark(#ecdfb9,#3a3020)}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif}
 header{padding:20px max(4vw,16px) 8px}
 h1{font:800 clamp(30px,5vw,44px)/1.05 "Baloo 2",system-ui;margin:0}
@@ -233,7 +234,7 @@ $('file').onchange=()=>{const f=$('file').files[0]; if(!f)return;
   if(vid.src) URL.revokeObjectURL(vid.src);
   vid.src=URL.createObjectURL(f); vid.load(); $('status').textContent='Carregando vídeo…';};
 vid.onloadedmetadata=()=>{
-  const D=vid.duration||10;
+  const D=isFinite(vid.duration)&&vid.duration>0?vid.duration:10;
   ['start','end'].forEach(id=>$(id).max=D.toFixed(1));
   st.start=0; st.end=Math.min(D,5); $('start').value=0; $('end').value=st.end; updDur();
   $('drop').hidden=true; cv.hidden=false; $('hint').hidden=false; $('playRow').hidden=false;
