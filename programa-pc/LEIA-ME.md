@@ -1,48 +1,47 @@
-# Só as Quentes 🔥 — programa do PC (figurinha COM SOM)
+# Só as Quentes 🔥 — figurinha COM SOM pro WhatsApp
 
-Transforma um vídeo em **figurinha animada com som** e manda pro seu WhatsApp, em "Mensagem pra mim".
+Um sistema só: o editor de figurinhas + o envio com som direto pro seu WhatsApp.
 
-## Instalar (uma vez só)
+## Como usar
 
 1. Baixe o projeto: <https://github.com/johnnyolima/so-as-quentes/archive/refs/heads/main.zip> e extraia o ZIP.
-2. Abra a pasta `programa-pc`.
-3. Dê dois cliques em **INSTALAR.bat**. Se faltar o Node.js, ele abre o site: instale a versão **LTS** e rode o INSTALAR.bat de novo.
+2. Dê dois cliques em **SO-AS-QUENTES.bat** (na pasta principal).
+   - Na primeira vez ele instala o que precisa. Se faltar o Node.js, ele abre o site: instale a versão **LTS** e abra o .bat de novo.
+3. O editor abre no navegador. No topo, conecte o WhatsApp **uma vez**: digite seu número, toque em **Gerar código de conexão** e, no celular, vá em
+   **WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e digite o código.
+4. Escolha o vídeo, corte, enfeite e toque em **Gerar e mandar COM SOM pro WhatsApp**.
+5. A figurinha chega em **"Mensagem pra mim"**. Toque pra ouvir, segure → **Adicionar aos favoritos**.
 
-## Usar pelo celular (recomendado)
+### Pelo celular
 
-1. No notebook, dê dois cliques em **ESCUTAR.bat** e deixe a janela aberta.
-2. Na primeira vez ele pede seu número (com DDD) e mostra um **código de 8 letras**. No celular, vá em **WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e digite o código.
-   - Se o código não funcionar, feche e abra de novo (gera outro). Ainda com problema, rode `node enviar.mjs --escutar --qr` pra usar QR code.
-3. No celular, faça o vídeo no site <https://johnnyolima.github.io/so-as-quentes/> (ou use qualquer vídeo com som).
-4. Mande o vídeo pra **"Mensagem pra mim"** com a legenda **`!som`**.
-   - `!som 3` começa no segundo 3.
-5. Em segundos a figurinha com som chega na mesma conversa. Toque nela pra ouvir, segure e toque em **Adicionar aos favoritos**.
+Com o SO-AS-QUENTES.bat aberto no notebook, abra no celular o endereço que aparece na janela (ex.: `http://192.168.0.10:3210`).
+O celular precisa estar no **mesmo Wi-Fi**. Se o Windows perguntar sobre o firewall, clique em **Permitir**.
 
-## Usar pelo PC
-
-Dê dois cliques no **ENVIAR.bat**, escolha o vídeo na janela e aperte Enter. A figurinha com som chega em "Mensagem pra mim" no seu WhatsApp. (Também dá pra arrastar o vídeo em cima do ENVIAR.bat.)
-
-## Desconectar
-
-Dê dois cliques em **DESCONECTAR.bat** e remova também em WhatsApp → Aparelhos conectados.
+Também funciona mandando um vídeo pra "Mensagem pra mim" com a legenda **`!som`** (ou `!som 3` pra começar no segundo 3).
 
 ## Limites
 
-- Som: até 10 s. Animação: até 6 s, 512×512, até 500 KB (o programa ajusta a qualidade sozinho).
+- Som: até 10 s. Animação: até 6 s, 512×512, até 500 KB (a qualidade é ajustada sozinha).
 - O vídeo precisa ter som.
 
 ## ⚠️ Avisos importantes
 
-- Usa o **Baileys**, um cliente **não oficial** do WhatsApp (o mesmo jeito do WhatsApp Web). Isso vai contra as regras do WhatsApp e **pode levar ao bloqueio do número**. Se puder, use um chip secundário.
-- O formato da figurinha com som **não foi publicado pelo WhatsApp**; foi descoberto pela comunidade (nov/2026). Uma atualização do WhatsApp pode fazer parar de funcionar.
-- O login fica na pasta `login-whatsapp` do seu PC. Não compartilhe essa pasta com ninguém.
+- Usa o **Baileys**, um cliente **não oficial** do WhatsApp (mesmo jeito do WhatsApp Web). Isso vai contra as regras do WhatsApp e **pode levar ao bloqueio do número**.
+- O formato da figurinha com som **não foi publicado pelo WhatsApp**; foi descoberto pela comunidade (nov/2026). Uma atualização pode fazer parar de funcionar.
+- O login fica na pasta `programa-pc/login-whatsapp`. Não compartilhe essa pasta. Pra desconectar, use o botão **Desconectar este PC** no editor.
+
+## Pelo terminal (opcional)
+
+```
+node enviar.mjs                           abre o sistema no navegador (o mesmo que o .bat)
+node enviar.mjs video.mp4                 manda a figurinha de um vídeo
+node enviar.mjs video.mp4 --teste         só gera os arquivos em ultima-figurinha/
+node enviar.mjs video.mp4 --diagnostico   manda 4 testes (texto, sem som, com som simples, com som formato novo)
+node enviar.mjs --sair                    desconecta
+```
 
 ## Como funciona (técnico)
 
-A figurinha com som são dois arquivos enviados separados — a figurinha `.webp` animada e o áudio `.ogg` (Opus, mono, 48 kHz) — ligados dentro da mensagem:
-
-```
-Message.campo134 { campo1: Message { stickerMessage { ..., campo26: AudioMessage } } }
-```
-
-O EXIF da figurinha leva `"sound-sha256"` (SHA-256 em base64 do áudio). O Baileys ainda não conhece esses campos, então `formato.mjs` ensina o codificador a gravá-los.
+A figurinha com som são dois arquivos enviados separados — a figurinha `.webp` animada e o áudio `.ogg` (Opus, mono, 48 kHz) —
+com o áudio dentro da figurinha: `Message { stickerMessage { ..., campo26: AudioMessage } }`. O EXIF da figurinha leva
+`"sound-sha256"` (SHA-256 em base64 do áudio). O Baileys ainda não conhece esse campo, então `formato.mjs` ensina o codificador a gravá-lo.
