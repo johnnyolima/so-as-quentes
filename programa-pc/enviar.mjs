@@ -46,6 +46,7 @@ const LIMITE_WEBP = 490 * 1024
 const MAX_FIG = 6 // segundos de animação
 const MAX_SOM = 10 // segundos de som
 const COMANDO = '!som'
+const MODO = process.argv.includes('--embrulhado') ? '134' : 'simples'
 
 // ---------------- argumentos ----------------
 const args = process.argv.slice(2)
@@ -138,6 +139,20 @@ function conectar () {
       if (!escutar && !jaEnviou) {
         jaEnviou = true
         try {
+          if (flag('--diagnostico')) {
+            const eu = meuChat(sock)
+            console.log(`\n🧪 Diagnóstico: mandando 4 mensagens pra ${eu}…`)
+            await sock.sendMessage(eu, { text: '🧪 Só as Quentes — teste 1: texto' })
+            await sock.sendMessage(eu, { text: 'teste 2 (abaixo): figurinha SEM som' })
+            await enviarFigurinha(sock, eu, arquivos, 'mudo')
+            await sock.sendMessage(eu, { text: 'teste 3 (abaixo): figurinha COM som — formato simples' })
+            await enviarFigurinha(sock, eu, arquivos, 'simples')
+            await sock.sendMessage(eu, { text: 'teste 4 (abaixo): figurinha COM som — formato novo' })
+            await enviarFigurinha(sock, eu, arquivos, '134')
+            console.log('\n🧪 Pronto. Veja em "Mensagem pra mim" quais dos testes 1 a 4 chegaram e me conte.')
+            setTimeout(() => process.exit(0), 10000)
+            return
+          }
           await enviarFigurinha(sock, meuChat(sock), arquivos)
           console.log('\n🔥 Pronto! Abra "Mensagem pra mim" no WhatsApp, toque na figurinha pra ouvir,')
           console.log('   segure nela e toque em "Adicionar aos favoritos" pra usar em qualquer conversa.')
@@ -209,15 +224,16 @@ async function tratarMensagem (sock, m) {
 }
 
 // ---------------- envio ----------------
-async function enviarFigurinha (sock, jid, { bufFig, bufSom, segundos }) {
+async function enviarFigurinha (sock, jid, { bufFig, bufSom, segundos }, modo = MODO) {
   const upload = sock.waUploadToServer
   console.log('⬆️  Enviando arquivos pro WhatsApp…')
   const { stickerMessage } = await generateWAMessageContent({ sticker: bufFig }, { upload })
   const { audioMessage } = await generateWAMessageContent(
     { audio: bufSom, mimetype: 'audio/ogg; codecs=opus', seconds: segundos, ptt: false }, { upload })
   Object.assign(stickerMessage, { isAnimated: true, width: 512, height: 512 })
-  stickerMessage.__som = audioMessage // vira o campo 26 da figurinha (ver formato.mjs)
-  const mensagem = { stickerMessage, __figurinhaComSom: true } // vai dentro do campo 134
+  if (modo !== 'mudo') stickerMessage.__som = audioMessage // vira o campo 26 da figurinha (ver formato.mjs)
+  const mensagem = { stickerMessage }
+  if (modo === '134') mensagem.__embrulhar134 = true // formato novo do app oficial
   await sock.relayMessage(jid, mensagem, { messageId: generateMessageIDV2(sock.user.id) })
 }
 

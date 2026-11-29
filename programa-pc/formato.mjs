@@ -1,5 +1,6 @@
 // Ensina o Baileys a gravar a figurinha com som (campos que ele ainda não conhece).
-// Message.campo134 { campo1: Message { stickerMessage { ..., campo26: AudioMessage } } }
+// Formato simples: Message { stickerMessage { ..., campo26: AudioMessage } }
+// Formato embrulhado (opcional): Message.campo134 { campo1: Message { stickerMessage { ..., campo26: AudioMessage } } }
 import { proto } from 'baileys'
 
 let instalado = false
@@ -21,8 +22,8 @@ export function instalarFormatoFigurinhaComSom () {
   // Message campo 134 { campo 1: Message { stickerMessage } } — como o app oficial envia
   const codMsgOriginal = Msg.encode
   Msg.encode = function (m, w) {
-    if (!m || !m.__figurinhaComSom) return codMsgOriginal.call(this, m, w)
-    const { stickerMessage, __figurinhaComSom, ...resto } = m
+    if (!m || !m.__embrulhar134) return codMsgOriginal.call(this, m, w)
+    const { stickerMessage, __embrulhar134, ...resto } = m
     w = codMsgOriginal.call(this, resto, w)
     w.uint32((134 << 3) | 2).fork()
     codMsgOriginal.call(this, { stickerMessage }, w.uint32((1 << 3) | 2).fork()).ldelim()
